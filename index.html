@@ -31,7 +31,7 @@ small,.mute{color:var(--mute)}details{border-top:1px solid var(--line);padding:8
 <section class="card" data-tab="Complaints" hidden><div class="mute">Owner reports, grouped by system. These are unverified, but useful for spotting repeat failures.</div><div id="chips"></div><input id="filter" placeholder="Search symptoms, e.g. stall, shudder"><div id="complaints"></div></section>
 <section class="card" data-tab="Codes" hidden><input id="code" placeholder="Code or keyword, e.g. P0420 or misfire"><div id="codes"></div></section>
 <section class="card" data-tab="Hours" hidden><h2>Times for this vehicle</h2><p class="mute">From Open Labor Project. Its documentation says most rows are AI-derived estimates. Check the confidence label before quoting.</p>
-<input id="okey" type="password" placeholder="Your free Open Labor Project API key"><button id="olp">Get labor times</button><small><a target="_blank" rel="noopener" href="https://openlaborproject.com/developers">Get a key</a>. Free tier: 10 requests a day, 100 a month. Results are saved on this device.</small>
+<input id="okey" type="password" placeholder="Your free Open Labor Project API key"><input id="relay" type="url" placeholder="Relay address, https://....workers.dev"><button id="olp">Get labor times</button><small><a target="_blank" rel="noopener" href="https://openlaborproject.com/developers">Get a key</a>. Free tier: 10 requests a day, 100 a month. Results are saved on this device.</small>
 <input id="jf" placeholder="Filter jobs"><div id="vt"></div><h2>General ranges</h2><p class="mute">General hours from free web pages, not factory book times, and not specific to your vehicle. Middle is my pick between the sources. Rust, engine layout and drivetrain can push a job higher.</p><div id="hours"></div>
 <p><a target="_blank" rel="noopener" href="https://openlaborproject.com">Open Labor Project</a>: free vehicle-specific hours. It does not say where its times come from, so treat them as estimates.</p></section>
 <section class="card" data-tab="Estimate" hidden><div class="mute">Enter hours from your own labor guide. Saved jobs are remembered for this vehicle on this device.</div><div id="evh"></div>
@@ -172,13 +172,14 @@ function showTimes(msg){if(msg!==undefined){$('vt').textContent=msg;return}
  $('vt').innerHTML=rows.length?rows.map((x,i)=>(x.job+' '+x.engine).toLowerCase().includes(t)?'<div style="border-top:1px solid var(--line);padding:8px 0"><b>'+esc(x.job)+'</b> <small>'+esc([x.engine,x.conf].filter(Boolean).join(', '))+'</small><div class="row">'+[['Low',x.lo],['Listed',x.h],['High',x.hi]].filter(v=>v[1]!=null).map(v=>'<button style="min-width:80px" data-i="'+i+'" data-h="'+(+v[1])+'">'+v[0]+' '+(+v[1])+'</button>').join('')+'</div></div>':'').join('')+'<small>Data: Open Labor Project (openlaborproject.com)</small>':'No saved times for this vehicle yet.'}
 $('jf').oninput=()=>showTimes();
 $('vt').onclick=e=>{const d=e.target.dataset;if(!d.h)return;$('job').value=rows[d.i].job;$('hrs').value=d.h;tab('Estimate')};
-try{$('okey').value=localStorage.olpkey||''}catch{}
+try{$('okey').value=localStorage.olpkey||'';$('relay').value=localStorage.olprelay||''}catch{}
 $('olp').onclick=async()=>{const k=$('okey').value.trim(),v=vehicle,id=key();
  if(!v)return showTimes('Look up a vehicle at the top first.');
  if(!k)return showTimes('Paste your API key first.');
- try{localStorage.olpkey=k}catch{}
+ const base=$('relay').value.trim().replace(/\/+$/,'')||'https://openlaborproject.com/api/v1/labor-times';
+ try{localStorage.olpkey=k;localStorage.olprelay=$('relay').value.trim()}catch{}
  showTimes('Loading...');
- try{const r=await fetch('https://openlaborproject.com/api/v1/labor-times?make='+slug(v.mk)+'&model='+slug(v.md)+'&year='+v.y,{headers:{'x-api-key':k}});
+ try{const r=await fetch(base+'?make='+slug(v.mk)+'&model='+slug(v.md)+'&year='+v.y,{headers:{'x-api-key':k}});
   if(r.status===429)return showTimes('Free request limit reached. Try again later.');
   if(!r.ok)return showTimes('Open Labor Project returned error '+r.status+'. Check your key and the model name.');
   const d=(await r.json()).data||{};
@@ -186,6 +187,6 @@ $('olp').onclick=async()=>{const k=$('okey').value.trim(),v=vehicle,id=key();
   if(!out.length)return showTimes('No times listed for this vehicle.');
   const c=cache();c[id]=out;try{localStorage.baytimes=JSON.stringify(c)}catch{}
   if(key()===id)showTimes();
- }catch{showTimes('The request was blocked or the service is unreachable. Send this message to Claude if your connection is fine.')}};
+ }catch{showTimes('The request was blocked or the service is unreachable. Check the relay address.')}};
 links();loadNotes();showJobs();showTimes();
 </script></body></html>
