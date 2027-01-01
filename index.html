@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bay Book - Free Shop Reference</title>
+<style>
+:root{--bg:#f3f4f2;--card:#fff;--ink:#17201c;--mute:#5d6862;--line:#d5dbd7;--acc:#0b6b4f}
+@media(prefers-color-scheme:dark){:root{--bg:#121614;--card:#1b211e;--ink:#e8eeea;--mute:#9aa7a0;--line:#313a35;--acc:#3fbf93}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:820px;margin:auto;padding:16px}h1{margin:0;font-size:1.5rem}h2{font-size:1.1rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+input,textarea,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%;margin:4px 0}
+button{background:var(--acc);color:var(--bg);border:0;font-weight:600;cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:120px}
+nav{display:flex;gap:6px;overflow-x:auto}nav button{background:var(--card);color:var(--ink);border:1px solid var(--line);white-space:nowrap;width:auto}
+nav button[aria-selected=true]{background:var(--acc);color:var(--bg)}
+small,.mute{color:var(--mute)}details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer}a{color:var(--acc)}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:20px;padding:2px 10px;margin:2px;cursor:pointer}
+[hidden]{display:none}
+</style></head><body><main>
+<h1>Bay Book</h1><div class="mute">Free vehicle lookup for the shop. US safety data from NHTSA.</div>
+
+<section class="card">
+<h2>Vehicle</h2>
+<div class="row"><input id="vin" placeholder="17-character VIN" maxlength="17" autocapitalize="characters"><button id="decode">Decode VIN</button></div>
+<div class="row"><input id="year" inputmode="numeric" placeholder="Year"><input id="make" placeholder="Make"><input id="model" placeholder="Model" list="models"><button id="load">Look up</button></div>
+<datalist id="models"></datalist>
+<div id="status" role="status" class="mute"></div><div id="specs"></div>
+</section>
+
+<nav id="tabs"></nav>
+<section class="card" data-tab="Recalls"><div id="recalls" class="mute">Look up a vehicle to see recalls.</div></section>
+<section class="card" data-tab="Complaints" hidden><div class="mute">Owner reports, grouped by system. These are unverified, but useful for spotting repeat failures.</div><div id="chips"></div><input id="filter" placeholder="Search symptoms, e.g. stall, shudder"><div id="complaints"></div></section>
+<section class="card" data-tab="Codes" hidden><input id="code" placeholder="Code or keyword, e.g. P0420 or misfire"><div id="codes"></div></section>
+<section class="card" data-tab="Hours" hidden><h2>Times for this vehicle</h2><p class="mute">From Open Labor Project. Its documentation says most rows are AI-derived estimates. Check the confidence label before quoting.</p>
+<input id="okey" type="password" placeholder="Your free Open Labor Project API key"><button id="olp">Get labor times</button><small><a target="_blank" rel="noopener" href="https://openlaborproject.com/developers">Get a key</a>. Free tier: 10 requests a day, 100 a month. Results are saved on this device.</small>
+<input id="jf" placeholder="Filter jobs"><div id="vt"></div><h2>General ranges</h2><p class="mute">General hours from free web pages, not factory book times, and not specific to your vehicle. Middle is my pick between the sources. Rust, engine layout and drivetrain can push a job higher.</p><div id="hours"></div>
+<p><a target="_blank" rel="noopener" href="https://openlaborproject.com">Open Labor Project</a>: free vehicle-specific hours. It does not say where its times come from, so treat them as estimates.</p></section>
+<section class="card" data-tab="Estimate" hidden><div class="mute">Enter hours from your own labor guide. Saved jobs are remembered for this vehicle on this device.</div><div id="evh"></div>
+<input id="job" placeholder="Job, e.g. front pads and rotors"><div class="row"><input id="hrs" type="number" min="0" step="0.1" placeholder="Labor hours"><input id="parts" type="number" min="0" step="0.01" placeholder="Parts $"></div><button id="addjob">Add job</button>
+<div id="jobs"></div><label>Labor rate $/hour<input id="rate" type="number" min="0" step="1"></label><h2 id="total"></h2></section>
+<section class="card" data-tab="Shop notes" hidden hidden><div class="mute">Your torque specs, fluids and fix notes, saved per vehicle on this device only.</div><div id="who"></div>
+<textarea id="notes" rows="10" placeholder="Drain plug torque:&#10;Oil type / capacity:&#10;Lug nut torque:&#10;Fix that worked:"></textarea>
+<div class="row"><button id="export">Back up all notes</button><label>Restore backup<input type="file" id="import" accept=".json"></label></div></section>
+<section class="card" data-tab="More" hidden><div id="links"></div><p class="mute">This is not a factory repair manual. It has no wiring diagrams, procedures or labor times. Check specs against factory information. Many public libraries offer free repair databases such as ALLDATA or similar to cardholders; ask yours.</p></section>
+</main><script>
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const store={get(){try{return JSON.parse(localStorage.baybook||'{}')}catch{return{}}},set(v){try{localStorage.baybook=JSON.stringify(v);return true}catch{return false}}};
+let vehicle=null, complaints=[], seq=0;
+const names=['Recalls','Complaints','Codes','Hours','Estimate','Shop notes','More'];
+function tab(n){document.querySelectorAll('[data-tab]').forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.textContent===n))}
+names.forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>tab(n);$('tabs').append(b)});tab('Recalls');
+const json=async u=>{const r=await fetch(u);if(!r.ok&&r.status!==400)throw Error(r.status);return r.json()};
+
+$('decode').onclick=async()=>{
+ const v=$('vin').value.trim().toUpperCase();
+ if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(v))return $('status').textContent='A VIN is 17 characters with no I, O or Q.';
+ $('status').textContent='Decoding...';
+ try{const d=(await json('https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/'+v+'?format=json')).Results[0];
+  if(!d.Make||!d.Model||!d.ModelYear)return $('status').textContent='Could not decode that VIN. Enter year, make and model.';
+  $('year').value=d.ModelYear;$('make').value=d.Make;$('model').value=d.Model;
+  await lookup();
+  const f=[['Trim',d.Trim],['Engine',[d.DisplacementL&&(+d.DisplacementL).toFixed(1)+'L',d.EngineCylinders&&d.EngineCylinders+' cyl',d.EngineModel].filter(Boolean).join(' ')],['Fuel',d.FuelTypePrimary],['Drive',d.DriveType],['Transmission',[d.TransmissionSpeeds&&d.TransmissionSpeeds+'-speed',d.TransmissionStyle].filter(Boolean).join(' ')],['Brakes',d.BrakeSystemType],['Body',d.BodyClass]];
+  $('specs').innerHTML=f.filter(x=>x[1]).map(x=>'<div><small>'+x[0]+':</small> '+esc(x[1])+'</div>').join('');
+ }catch{$('status').textContent='VIN service unreachable. Check your connection.'}
+};
+
+async function lookup(){
+ const y=$('year').value.trim(),mk=$('make').value.trim(),md=$('model').value.trim();
+ if(!/^\d{4}$/.test(y)||!mk||!md)return $('status').textContent='Enter a 4-digit year, make and model.';
+ const mine=++seq;vehicle={y,mk,md};complaints=[];$('specs').innerHTML='';$('chips').innerHTML='';$('complaints').innerHTML='';$('filter').value='';
+ loadNotes();showJobs();showTimes();links();$('status').textContent=y+' '+mk+' '+md+': loading...';$('recalls').textContent='Loading...';
+ const q='?make='+encodeURIComponent(mk)+'&model='+encodeURIComponent(md)+'&modelYear='+y;
+ const [r,c]=await Promise.allSettled([json('https://api.nhtsa.gov/recalls/recallsByVehicle'+q),json('https://api.nhtsa.gov/complaints/complaintsByVehicle'+q)]);
+ if(mine!==seq)return;
+ $('status').textContent=y+' '+mk+' '+md;
+ if(r.status==='fulfilled'){const a=r.value.results||[];$('recalls').innerHTML=a.length?'<h2>'+a.length+' recall campaign(s)</h2>'+a.map(x=>'<details><summary><b>'+esc(x.Component)+'</b> <small>'+esc(x.NHTSACampaignNumber)+'</small></summary><p>'+esc(x.Summary)+'</p><p><b>Risk:</b> '+esc(x.Consequence)+'</p><p><b>Remedy:</b> '+esc(x.Remedy)+'</p></details>').join('')+'<p class="mute">Campaigns for this model. Check the VIN at nhtsa.gov/recalls to see what is still open.</p>':'No recalls returned. Check the model spelling, or verify at nhtsa.gov/recalls.'}
+ else $('recalls').textContent='Could not load recalls. Try again.';
+ if(c.status==='fulfilled'){complaints=c.value.results||[];const n={};complaints.forEach(x=>String(x.components||'UNKNOWN').split(',').forEach(k=>n[k]=(n[k]||0)+1));
+  $('chips').innerHTML=Object.entries(n).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>'<span class="tag" data-k="'+esc(k)+'">'+esc(k)+' ('+v+')</span>').join('');showComplaints()}
+ else $('complaints').textContent='Could not load complaints. Try again.';
+}
+$('load').onclick=lookup;
+function showComplaints(){const t=$('filter').value.toLowerCase(),a=complaints.filter(x=>(x.components+' '+x.summary).toLowerCase().includes(t));
+ $('complaints').innerHTML='<p>'+a.length+' report(s)'+(a.length>50?', showing 50':'')+'</p>'+a.slice(0,50).map(x=>'<details><summary>'+esc(x.components)+' <small>'+esc(x.dateComplaintFiled)+'</small></summary><p>'+esc(x.summary)+'</p></details>').join('')}
+$('filter').oninput=showComplaints;$('chips').onclick=e=>{if(e.target.dataset.k){$('filter').value=e.target.dataset.k;showComplaints()}};
+$('make').onchange=$('year').onchange=async()=>{const y=$('year').value,m=$('make').value.trim();if(!/^\d{4}$/.test(y)||!m)return;
+ try{const d=await json('https://vpic.nhtsa.dot.gov/api/vehicles/GetModelsForMakeYear/make/'+encodeURIComponent(m)+'/modelyear/'+y+'?format=json');$('models').innerHTML=d.Results.map(x=>'<option value="'+esc(x.Model_Name)+'">').join('')}catch{}};
+
+const C=`P0010 Intake cam position actuator circuit, bank 1
+P0011 Intake cam timing over-advanced, bank 1
+P0016 Crank/cam position correlation, bank 1 intake
+P0101 Mass air flow sensor range/performance
+P0102 Mass air flow sensor circuit low
+P0106 MAP sensor range/performance
+P0113 Intake air temperature circuit high
+P0117 Coolant temperature circuit low
+P0118 Coolant temperature circuit high
+P0122 Throttle position sensor A circuit low
+P0128 Coolant below thermostat regulating temperature
+P0131 O2 sensor circuit low voltage, B1S1
+P0133 O2 sensor slow response, B1S1
+P0135 O2 sensor heater circuit, B1S1
+P0141 O2 sensor heater circuit, B1S2
+P0171 System too lean, bank 1
+P0172 System too rich, bank 1
+P0174 System too lean, bank 2
+P0175 System too rich, bank 2
+P0300 Random/multiple cylinder misfire
+P0301 Cylinder 1 misfire
+P0302 Cylinder 2 misfire
+P0303 Cylinder 3 misfire
+P0304 Cylinder 4 misfire
+P0305 Cylinder 5 misfire
+P0306 Cylinder 6 misfire
+P0307 Cylinder 7 misfire
+P0308 Cylinder 8 misfire
+P0325 Knock sensor 1 circuit, bank 1
+P0335 Crankshaft position sensor A circuit
+P0340 Camshaft position sensor A circuit, bank 1
+P0401 EGR insufficient flow
+P0420 Catalyst efficiency below threshold, bank 1
+P0430 Catalyst efficiency below threshold, bank 2
+P0440 Evaporative emission system
+P0442 EVAP small leak
+P0446 EVAP vent control circuit
+P0455 EVAP large leak
+P0456 EVAP very small leak
+P0500 Vehicle speed sensor A
+P0505 Idle air control system
+P0506 Idle speed lower than expected
+P0507 Idle speed higher than expected
+P0562 System voltage low
+P0563 System voltage high
+P0700 Transmission control system fault (read TCM codes)
+P0715 Input/turbine speed sensor circuit
+P0720 Output speed sensor circuit
+P0741 Torque converter clutch performance or stuck off
+U0100 Lost communication with ECM/PCM
+U0101 Lost communication with TCM
+U0121 Lost communication with ABS module
+U0140 Lost communication with body control module`.split('\n');
+function codes(){const t=$('code').value.trim().toLowerCase(),a=C.filter(x=>x.toLowerCase().includes(t));
+ $('codes').innerHTML=a.map(x=>'<div><b>'+x.slice(0,5)+'</b> '+x.slice(6)+'</div>').join('')||'<p>Not in this starter list of common generic codes. Check your scan tool or factory information; maker-specific codes vary.</p>'}
+$('code').oninput=codes;codes();
+
+const key=()=>vehicle?[vehicle.y,vehicle.mk,vehicle.md].join(' ').toUpperCase():'GENERAL';
+function loadNotes(){$('who').innerHTML='<h2>'+esc(key())+'</h2>';$('notes').value=store.get()[key()]||''}
+$('notes').oninput=()=>{const a=store.get();a[key()]=$('notes').value;if(!store.set(a))$('status').textContent='This browser is not saving notes.'};
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(store.get(),null,1)],{type:'application/json'}));a.download='baybook-notes.json';a.click()};
+$('import').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());store.set({...store.get(),...d});loadNotes();showJobs();$('status').textContent='Notes restored.'}catch{$('status').textContent='That is not a notes backup.'}};
+function links(){const s=vehicle?vehicle.y+' '+vehicle.mk+' '+vehicle.md:'';const L=[['Recalls, service bulletins and investigations (NHTSA)','https://www.nhtsa.gov/recalls'],['Search how-to videos','https://www.youtube.com/results?search_query='+encodeURIComponent(s+' repair')],['Search torque specs','https://www.google.com/search?q='+encodeURIComponent(s+' torque specs')]];
+ $('links').innerHTML=L.map(x=>'<p><a target="_blank" rel="noopener" href="'+x[1]+'">'+x[0]+'</a></p>').join('')}
+const jk=()=>'JOBS '+key(), money=n=>'$'+n.toFixed(2);
+function showJobs(){const a=store.get(),j=a[jk()]||[];$('evh').innerHTML='<h2>'+esc(key())+'</h2>';$('rate').value=a.RATE||'';const r=+a.RATE||0;let h=0,p=0;
+ $('jobs').innerHTML=j.map((x,i)=>{h+=x.h;p+=x.p;return '<div class="row"><div><b>'+esc(x.n)+'</b><br><small>'+x.h+' hr, parts '+money(x.p)+'</small></div><button data-i="'+i+'">Remove '+esc(x.n)+'</button></div>'}).join('');
+ $('total').textContent=h.toFixed(1)+' hr | labor '+money(h*r)+' + parts '+money(p)+' = '+money(h*r+p)}
+function saveJobs(f){const a=store.get();f(a);if(!store.set(a))$('status').textContent='This browser is not saving.';showJobs()}
+$('addjob').onclick=()=>{const n=$('job').value.trim(),h=+$('hrs').value,p=+$('parts').value;if(!n||!(h>0))return $('status').textContent='Enter a job name and labor hours.';
+ saveJobs(a=>(a[jk()]=a[jk()]||[]).push({n,h,p:p||0}));$('job').value=$('hrs').value=$('parts').value=''};
+$('jobs').onclick=e=>{const i=e.target.dataset.i;if(i!==undefined)saveJobs(a=>a[jk()].splice(+i,1))};
+$('rate').onchange=()=>saveJobs(a=>a.RATE=$('rate').value);
+const T='https://tpautorepair.net/how-much-will-it-cost-to-replace-brakes-and-rotors/',D='https://www.detroitaxle.com/?p=3238301',W='https://www.way.com/auto-repair-software/guide/suspension-repair-cost/',E='https://engineerfix.com/how-long-does-it-take-to-replace-a-water-pump/',Q='https://torquemech.com/repair-guides/';
+const H=[['Brake pads and rotors, one axle',1,1.5,3,[T]],['Water pump',2,4,8,[E,Q+'water-pump-replacement']],['Thermostat',0.7,1.5,3.5,['https://www.2carpros.com/questions/2001-ford-windstar-water-pump','https://oneanddoneprep.com/?p=16447']],
+['Timing belt',2,3.5,5,['https://knowhow.napaonline.com/?p=53444','https://partner.kurlon.com/news/timing-belt-labor-cost-guide-2026-8211-adnan-painting-and-remodeling.html']],['Struts or shocks',1.2,2.5,6,[W,Q+'strut-replacement']],
+['Front wheel bearing, each',1.5,2,4,[D]],['Rear wheel bearing hub, each',1,1.5,2,[D]],['Control arm, each',1,1.5,2.5,[W]],['Ball joint, each side',1,1.5,2.5,[W]],['Tie rod end, each side',0.5,1,1.5,[W]]];
+$('hours').innerHTML=H.map((x,i)=>'<div style="border-top:1px solid var(--line);padding:8px 0"><b>'+x[0]+'</b><div class="row">'+['Low','Middle','High'].map((l,k)=>'<button style="min-width:80px" data-j="'+i+'" data-h="'+x[k+1]+'">'+l+' '+x[k+1]+'</button>').join('')+'</div><small>Sources: '+x[4].map((u,k)=>'<a target="_blank" rel="noopener" href="'+u+'">'+(k+1)+'</a>').join(' ')+'</small></div>').join('');
+$('hours').onclick=e=>{const d=e.target.dataset;if(!d.h)return;$('job').value=H[d.j][0];$('hrs').value=d.h;tab('Estimate')};
+const slug=t=>t.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const cache=()=>{try{return JSON.parse(localStorage.baytimes||'{}')}catch{return{}}};
+let rows=[];
+function showTimes(msg){if(msg!==undefined){$('vt').textContent=msg;return}
+ rows=cache()[key()]||[];const t=$('jf').value.toLowerCase();
+ $('vt').innerHTML=rows.length?rows.map((x,i)=>(x.job+' '+x.engine).toLowerCase().includes(t)?'<div style="border-top:1px solid var(--line);padding:8px 0"><b>'+esc(x.job)+'</b> <small>'+esc([x.engine,x.conf].filter(Boolean).join(', '))+'</small><div class="row">'+[['Low',x.lo],['Listed',x.h],['High',x.hi]].filter(v=>v[1]!=null).map(v=>'<button style="min-width:80px" data-i="'+i+'" data-h="'+(+v[1])+'">'+v[0]+' '+(+v[1])+'</button>').join('')+'</div></div>':'').join('')+'<small>Data: Open Labor Project (openlaborproject.com)</small>':'No saved times for this vehicle yet.'}
+$('jf').oninput=()=>showTimes();
+$('vt').onclick=e=>{const d=e.target.dataset;if(!d.h)return;$('job').value=rows[d.i].job;$('hrs').value=d.h;tab('Estimate')};
+try{$('okey').value=localStorage.olpkey||''}catch{}
+$('olp').onclick=async()=>{const k=$('okey').value.trim(),v=vehicle,id=key();
+ if(!v)return showTimes('Look up a vehicle at the top first.');
+ if(!k)return showTimes('Paste your API key first.');
+ try{localStorage.olpkey=k}catch{}
+ showTimes('Loading...');
+ try{const r=await fetch('https://openlaborproject.com/api/v1/labor-times?make='+slug(v.mk)+'&model='+slug(v.md)+'&year='+v.y,{headers:{'x-api-key':k}});
+  if(r.status===429)return showTimes('Free request limit reached. Try again later.');
+  if(!r.ok)return showTimes('Open Labor Project returned error '+r.status+'. Check your key and the model name.');
+  const d=(await r.json()).data||{};
+  const out=(d.engines||[{engine:d.vehicle&&d.vehicle.engine,laborTimes:d.laborTimes}]).flatMap(g=>(g.laborTimes||[]).map(x=>({job:x.job,engine:g.engine||'',h:x.hours,lo:x.lowRange,hi:x.highRange,conf:x.confidence||''})));
+  if(!out.length)return showTimes('No times listed for this vehicle.');
+  const c=cache();c[id]=out;try{localStorage.baytimes=JSON.stringify(c)}catch{}
+  if(key()===id)showTimes();
+ }catch{showTimes('The request was blocked or the service is unreachable. Send this message to Claude if your connection is fine.')}};
+links();loadNotes();showJobs();showTimes();
+</script></body></html>
