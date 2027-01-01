@@ -29,11 +29,20 @@ small,.mute{color:var(--mute)}details{border-top:1px solid var(--line);padding:8
 <nav id="tabs"></nav>
 <section class="card" data-tab="Recalls"><div id="recalls" class="mute">Look up a vehicle to see recalls.</div></section>
 <section class="card" data-tab="Complaints" hidden><div class="mute">Owner reports, grouped by system. These are unverified, but useful for spotting repeat failures.</div><div id="chips"></div><input id="filter" placeholder="Search symptoms, e.g. stall, shudder"><div id="complaints"></div></section>
-<section class="card" data-tab="Codes" hidden><input id="code" placeholder="Code or keyword, e.g. P0420 or misfire"><div id="codes"></div></section>
+<section class="card" data-tab="Codes" hidden><input id="code" placeholder="Code or keyword, e.g. P0420 or misfire"><button id="dtc">Look up this code online (1 request)</button><div id="dtcout"></div><button data-s="dtc-codes" data-out="bt">Get this vehicle's codes (uses API key)</button><div id="bt"></div><div id="codes"></div></section>
 <section class="card" data-tab="Hours" hidden><h2>Times for this vehicle</h2><p class="mute">From Open Labor Project. Its documentation says most rows are AI-derived estimates. Check the confidence label before quoting.</p>
 <input id="okey" type="password" placeholder="Your free Open Labor Project API key"><input id="relay" type="url" placeholder="Relay address, https://....workers.dev"><button id="olp">Get labor times</button><small><a target="_blank" rel="noopener" href="https://openlaborproject.com/developers">Get a key</a>. Free tier: 10 requests a day, 100 a month. Results are saved on this device.</small>
 <input id="jf" placeholder="Filter jobs"><div id="vt"></div><h2>General ranges</h2><p class="mute">General hours from free web pages, not factory book times, and not specific to your vehicle. Middle is my pick between the sources. Rust, engine layout and drivetrain can push a job higher.</p><div id="hours"></div>
 <p><a target="_blank" rel="noopener" href="https://openlaborproject.com">Open Labor Project</a>: free vehicle-specific hours. It does not say where its times come from, so treat them as estimates.</p></section>
+<section class="card" data-tab="Torque" hidden><p class="mute">Confirm critical fasteners in factory information, not a forum post. No key needed. Tap Search, check the source matches your engine, then type the value to save it for this vehicle.</p><input class="eng" placeholder="Engine, e.g. 1.5L turbo"><div id="tq"></div></section>
+<section class="card" data-tab="Fluids" hidden><p class="mute">The owner's manual is the best source for fluid type and capacity. No key needed. Tap Search, check the source matches your engine, then type the value to save it for this vehicle.</p><input class="eng" placeholder="Engine, e.g. 1.5L turbo"><div id="fl"></div></section>
+<section class="card" data-tab="Parts" hidden><p class="mute">Search O'Reilly, choose your vehicle there to confirm fit, then save the price you see. Saved prices don't update themselves.</p>
+<div class="row"><input id="pname" placeholder="Other part, e.g. tie rod end"><button id="padd">Add part</button></div><div id="pt"></div></section>
+<section class="card" data-tab="Guides" hidden><p class="mute">Step-by-step help. Coverage varies by vehicle.</p>
+<p><a target="_blank" rel="noopener" href="https://www.autozone.com/repairguides/">AutoZone Repair Guides</a>: free with an AutoZone Rewards account. Instructions and diagrams for many vehicles.</p>
+<p><b>Chilton Library</b>: free through many public libraries. Search your library's website for "Chilton".</p>
+<p><a target="_blank" rel="noopener" href="https://www.ifixit.com/Device/Car_and_Truck">iFixit car and truck guides</a>: free photo guides written by users.</p>
+<p><a target="_blank" rel="noopener" href="https://www.youcanic.com">YOUCANIC</a>: free articles and how-tos.</p></section>
 <section class="card" data-tab="Estimate" hidden><div class="mute">Enter hours from your own labor guide. Saved jobs are remembered for this vehicle on this device.</div><div id="evh"></div>
 <input id="job" placeholder="Job, e.g. front pads and rotors"><div class="row"><input id="hrs" type="number" min="0" step="0.1" placeholder="Labor hours"><input id="parts" type="number" min="0" step="0.01" placeholder="Parts $"></div><button id="addjob">Add job</button>
 <div id="jobs"></div><label>Labor rate $/hour<input id="rate" type="number" min="0" step="1"></label><h2 id="total"></h2></section>
@@ -45,7 +54,7 @@ small,.mute{color:var(--mute)}details{border-top:1px solid var(--line);padding:8
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const store={get(){try{return JSON.parse(localStorage.baybook||'{}')}catch{return{}}},set(v){try{localStorage.baybook=JSON.stringify(v);return true}catch{return false}}};
 let vehicle=null, complaints=[], seq=0;
-const names=['Recalls','Complaints','Codes','Hours','Estimate','Shop notes','More'];
+const names=['Recalls','Complaints','Codes','Hours','Torque','Fluids','Parts','Guides','Estimate','Shop notes','More'];
 function tab(n){document.querySelectorAll('[data-tab]').forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.textContent===n))}
 names.forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>tab(n);$('tabs').append(b)});tab('Recalls');
 const json=async u=>{const r=await fetch(u);if(!r.ok&&r.status!==400)throw Error(r.status);return r.json()};
@@ -67,7 +76,7 @@ async function lookup(){
  const y=$('year').value.trim(),mk=$('make').value.trim(),md=$('model').value.trim();
  if(!/^\d{4}$/.test(y)||!mk||!md)return $('status').textContent='Enter a 4-digit year, make and model.';
  const mine=++seq;vehicle={y,mk,md};complaints=[];$('specs').innerHTML='';$('chips').innerHTML='';$('complaints').innerHTML='';$('filter').value='';
- loadNotes();showJobs();showTimes();links();$('status').textContent=y+' '+mk+' '+md+': loading...';$('recalls').textContent='Loading...';
+ loadNotes();showJobs();showTimes();showSpecs();showParts();['bt'].forEach(i=>{$(i).innerHTML='';$(i).dataset.t=''});$('dtcout').innerHTML='';links();$('status').textContent=y+' '+mk+' '+md+': loading...';$('recalls').textContent='Loading...';
  const q='?make='+encodeURIComponent(mk)+'&model='+encodeURIComponent(md)+'&modelYear='+y;
  const [r,c]=await Promise.allSettled([json('https://api.nhtsa.gov/recalls/recallsByVehicle'+q),json('https://api.nhtsa.gov/complaints/complaintsByVehicle'+q)]);
  if(mine!==seq)return;
@@ -146,7 +155,7 @@ const key=()=>vehicle?[vehicle.y,vehicle.mk,vehicle.md].join(' ').toUpperCase():
 function loadNotes(){$('who').innerHTML='<h2>'+esc(key())+'</h2>';$('notes').value=store.get()[key()]||''}
 $('notes').oninput=()=>{const a=store.get();a[key()]=$('notes').value;if(!store.set(a))$('status').textContent='This browser is not saving notes.'};
 $('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(store.get(),null,1)],{type:'application/json'}));a.download='baybook-notes.json';a.click()};
-$('import').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());store.set({...store.get(),...d});loadNotes();showJobs();$('status').textContent='Notes restored.'}catch{$('status').textContent='That is not a notes backup.'}};
+$('import').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());store.set({...store.get(),...d});loadNotes();showJobs();showSpecs();showParts();$('status').textContent='Notes restored.'}catch{$('status').textContent='That is not a notes backup.'}};
 function links(){const s=vehicle?vehicle.y+' '+vehicle.mk+' '+vehicle.md:'';const L=[['Recalls, service bulletins and investigations (NHTSA)','https://www.nhtsa.gov/recalls'],['Search how-to videos','https://www.youtube.com/results?search_query='+encodeURIComponent(s+' repair')],['Search torque specs','https://www.google.com/search?q='+encodeURIComponent(s+' torque specs')]];
  $('links').innerHTML=L.map(x=>'<p><a target="_blank" rel="noopener" href="'+x[1]+'">'+x[0]+'</a></p>').join('')}
 const jk=()=>'JOBS '+key(), money=n=>'$'+n.toFixed(2);
@@ -176,10 +185,10 @@ try{$('okey').value=localStorage.olpkey||'';$('relay').value=localStorage.olprel
 $('olp').onclick=async()=>{const k=$('okey').value.trim(),v=vehicle,id=key();
  if(!v)return showTimes('Look up a vehicle at the top first.');
  if(!k)return showTimes('Paste your API key first.');
- const base=$('relay').value.trim().replace(/\/+$/,'')||'https://openlaborproject.com/api/v1/labor-times';
+ const base=$('relay').value.trim().replace(/\/+$/,'')||'https://openlaborproject.com/api/v1';
  try{localStorage.olpkey=k;localStorage.olprelay=$('relay').value.trim()}catch{}
  showTimes('Loading...');
- try{const r=await fetch(base+'?make='+slug(v.mk)+'&model='+slug(v.md)+'&year='+v.y,{headers:{'x-api-key':k}});
+ try{const r=await fetch(base+'/labor-times?make='+slug(v.mk)+'&model='+slug(v.md)+'&year='+v.y,{headers:{'x-api-key':k}});
   if(r.status===429)return showTimes('Free request limit reached. Try again later.');
   if(!r.ok)return showTimes('Open Labor Project returned error '+r.status+'. Check your key and the model name.');
   const d=(await r.json()).data||{};
@@ -188,5 +197,44 @@ $('olp').onclick=async()=>{const k=$('okey').value.trim(),v=vehicle,id=key();
   const c=cache();c[id]=out;try{localStorage.baytimes=JSON.stringify(c)}catch{}
   if(key()===id)showTimes();
  }catch{showTimes('The request was blocked or the service is unreachable. Check the relay address.')}};
-links();loadNotes();showJobs();showTimes();
+const label=k=>esc(k.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' '));
+function show(v){if(v==null||v==='')return'';if(Array.isArray(v))return v.map(x=>typeof x==='object'?'<div style="border-top:1px solid var(--line);padding:8px 0">'+show(x)+'</div>':esc(x)).join(Array.isArray(v)&&typeof v[0]!=='object'?', ':'');
+ if(typeof v==='object')return Object.entries(v).map(([k,x])=>{const t=show(x);return t?'<div><small>'+label(k)+':</small> '+t+'</div>':''}).join('');return esc(v)}
+async function olp(name,query,id,out){const k=$('okey').value.trim(),credit='<small>Data: Open Labor Project (openlaborproject.com)</small>';
+ const saved=cache()[id];if(saved){out.innerHTML=show(saved)+credit;return}
+ if(!k){out.textContent='Add your API key and relay under Hours first.';return}
+ const base=$('relay').value.trim().replace(/\/+$/,'')||'https://openlaborproject.com/api/v1';
+ try{localStorage.olpkey=k;localStorage.olprelay=$('relay').value.trim()}catch{}
+ const ticket=out.dataset.t=id;out.textContent='Loading...';
+ try{const r=await fetch(base+'/'+name+'?'+query,{headers:{'x-api-key':k}});const j=await r.json().catch(()=>({}));
+  if(out.dataset.t!==ticket)return;
+  if(!r.ok){out.textContent=r.status===429?'Free request limit reached. Try later.':'Error '+r.status+' '+esc((j.error&&(j.error.code||j.error.message||j.error))||'');return}
+  const d=j.data;if(!d||!Object.keys(d).length){out.textContent='Nothing listed.';return}
+  const c=cache();c[id]=d;try{localStorage.baytimes=JSON.stringify(c)}catch{}
+  out.innerHTML=show(d)+credit}
+ catch{if(out.dataset.t===ticket)out.textContent='Request blocked or unreachable. Check the relay address and that the relay code is the newest version.'}}
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const v=vehicle;const out=$(b.dataset.out);if(!v){out.textContent='Look up a vehicle at the top first.';return}
+ olp(b.dataset.s,'make='+slug(v.mk)+'&model='+slug(v.md)+'&year='+v.y,key()+'|'+b.dataset.s,out)});
+$('dtc').onclick=()=>{const c=$('code').value.trim().toUpperCase();if(!/^[PBCU][0-9A-F]{4}$/.test(c)){$('dtcout').textContent='Type a full code like P0420.';return}
+ olp('dtc-codes','code='+c,'CODE|'+c,$('dtcout'))};
+const SP={tq:['Wheel lug nuts','Oil drain plug','Spark plugs','Front caliper bracket bolts','Front caliper slide bolts','Front axle nut','Wheel hub bolts','Transmission drain plug'],
+fl:['Engine oil type','Engine oil capacity','Coolant type','Coolant capacity','Transmission fluid type','Transmission fluid capacity','Brake fluid type','Power steering fluid','Differential fluid','A/C refrigerant type and charge']};
+function showSpecs(){for(const id in SP){const saved=store.get()['SPEC '+key()]||{};
+ $(id).innerHTML='<h2>'+esc(key())+'</h2>'+SP[id].map(n=>'<div style="border-top:1px solid var(--line);padding:8px 0"><b>'+n+'</b><div class="row"><input data-n="'+n+'" aria-label="'+n+'" placeholder="Saved value" value="'+esc(saved[n]||'')+'"><button data-q="'+n+'" data-t="'+(id==='tq'?'torque spec':'')+'">Search</button></div></div>').join('')}}
+for(const id in SP){$(id).oninput=e=>{const n=e.target.dataset.n;if(!n)return;const a=store.get(),k='SPEC '+key();(a[k]=a[k]||{})[n]=e.target.value;if(!store.set(a))$('status').textContent='This browser is not saving.'};
+ $(id).onclick=e=>{const d=e.target.dataset;if(!d.q)return;if(!vehicle){$('status').textContent='Look up a vehicle first.';window.scrollTo(0,0);return}
+ const eng=e.currentTarget.parentElement.querySelector('.eng').value;
+ window.open('https://www.google.com/search?q='+encodeURIComponent([vehicle.y,vehicle.mk,vehicle.md,eng,d.q,d.t].join(' ')),'_blank','noopener')}}
+const PARTS=['Front brake pads','Rear brake pads','Front brake rotor','Rear brake rotor','Oil filter','Engine air filter','Cabin air filter','Spark plugs','Battery','Alternator','Starter','Water pump','Thermostat','Serpentine belt','Wheel hub assembly'];
+const pk=()=>'PARTS '+key();
+function showParts(){const saved=store.get()[pk()]||{};
+ $('pt').innerHTML='<h2>'+esc(key())+'</h2>'+[...new Set([...PARTS,...Object.keys(saved)])].map(n=>'<div style="border-top:1px solid var(--line);padding:8px 0"><b>'+esc(n)+'</b><div class="row"><input type="number" min="0" step="0.01" data-n="'+esc(n)+'" aria-label="'+esc(n)+' price" placeholder="Price $" value="'+esc(saved[n]||'')+'"><button data-q="'+esc(n)+'">Search</button><button data-e="'+esc(n)+'">Estimate</button></div></div>').join('')}
+function savePart(n,v){const a=store.get();(a[pk()]=a[pk()]||{})[n]=v;if(!store.set(a))$('status').textContent='This browser is not saving.'}
+$('pt').oninput=e=>{if(e.target.dataset.n)savePart(e.target.dataset.n,e.target.value)};
+$('pt').onclick=e=>{const d=e.target.dataset;
+ if(d.q){if(!vehicle){$('status').textContent='Look up a vehicle first.';window.scrollTo(0,0);return}
+  window.open('https://www.oreillyauto.com/search?q='+encodeURIComponent([vehicle.y,vehicle.mk,vehicle.md,d.q].join(' ')),'_blank','noopener')}
+ if(d.e){$('job').value=d.e;$('parts').value=(store.get()[pk()]||{})[d.e]||'';$('hrs').value='';tab('Estimate')}};
+$('padd').onclick=()=>{const n=$('pname').value.trim();if(!n)return;savePart(n,(store.get()[pk()]||{})[n]||'');$('pname').value='';showParts()};
+links();loadNotes();showJobs();showTimes();showSpecs();showParts();
 </script></body></html>
