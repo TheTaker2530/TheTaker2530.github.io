@@ -277,11 +277,12 @@ const TERMS=`1. Estimate. Prices are based on a visual and diagnostic check. Hid
 2. Authorization. Your signature authorizes the listed work and any road testing needed to perform and check it.
 3. Payment. Payment is due in full when the vehicle is picked up, unless agreed otherwise in writing.
 4. Replaced parts. You may choose on this form to have replaced parts saved for inspection or returned, as Florida law provides.
-5. Warranty. Any shop warranty is only as written on this document or a separate warranty sheet. Parts may carry the maker's warranty. Legal rights you have are not limited.
+5. Warranty. Any shop warranty is only as written on this document or a separate warranty sheet. The warranty on any work performed by this shop is void if that work is tampered with or altered by anyone other than this shop. Parts may carry the maker's warranty. Legal rights you have are not limited.
 6. Customer parts. The shop does not warrant parts you supply, or labor to redo work caused by their failure.
-7. Personal property. Please remove valuables from the vehicle.
+7. Personal property. Remove all personal items from the vehicle before leaving it with the shop. To the extent the law allows, the shop is not responsible for lost items that were not removed beforehand.
 8. Storage. Any daily storage charge shown on the estimate does not accrue for 3 working days after you are notified the repair is done.
 9. Cancellation. If you stop the work, you pay for diagnosis, labor performed and parts that cannot be returned, as the law allows.`;
+{const a=store.get(),t=a['PDF terms'];if(t){const u=t.replace("5. Warranty. Any shop warranty is only as written on this document or a separate warranty sheet. Parts may carry the maker's warranty. Legal rights you have are not limited.","5. Warranty. Any shop warranty is only as written on this document or a separate warranty sheet. The warranty on any work performed by this shop is void if that work is tampered with or altered by anyone other than this shop. Parts may carry the maker's warranty. Legal rights you have are not limited.").replace("7. Personal property. Please remove valuables from the vehicle.","7. Personal property. Remove all personal items from the vehicle before leaving it with the shop. To the extent the law allows, the shop is not responsible for lost items that were not removed beforehand.");if(u!==t){a['PDF terms']=u;store.set(a)}}}
 $('terms').value=store.get()['PDF terms']||TERMS;
 $('terms').onchange=()=>{const a=store.get();a['PDF terms']=$('terms').value;store.set(a)};
 $('tax').addEventListener('input',()=>{const a=store.get();a['PDF tax']=$('tax').value;store.set(a);showJobs()});
