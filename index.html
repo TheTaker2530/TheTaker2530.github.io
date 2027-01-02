@@ -47,6 +47,11 @@ small,.mute{color:var(--mute)}details{border-top:1px solid var(--line);padding:8
 <h2 id="dtitle"></h2><div id="day"></div>
 <h2>New appointment</h2><label>Date<input id="adate" type="date"></label><label>Time<input id="atime" type="time"></label>
 <input id="aname" placeholder="Customer name"><input id="aphone" type="tel" placeholder="Phone"><input id="aveh" placeholder="Vehicle"><input id="ajob" placeholder="Job or problem"><button id="aadd">Schedule</button><div id="amsg" role="status"></div></section>
+<section class="card" data-tab="Customers" hidden><p class="mute">Saved on this device only. Back up often: clearing browser data erases customers and photos.</p>
+<input id="kq" placeholder="Search name, phone, vehicle or plate" aria-label="Search customers"><button id="knew">New customer</button>
+<div id="kform" hidden><input id="kname" placeholder="Name"><input id="kphone" type="tel" placeholder="Phone"><input id="kemail" type="email" placeholder="Email"><input id="kaddr" placeholder="Address"><textarea id="kveh" rows="2" placeholder="Vehicles (year, make, model, plate, VIN)"></textarea><textarea id="knote" rows="3" placeholder="Work history and notes"></textarea><button id="ksave">Save customer</button></div>
+<div id="kmsg" role="status"></div><div id="kview"></div><div id="klist"></div>
+<div class="row" style="margin-top:16px"><button id="kback">Back up customers and files</button><label>Restore customer backup<input type="file" id="krest" accept=".json"></label></div></section>
 <section class="card" data-tab="Guides" hidden><p class="mute">Step-by-step help. Coverage varies by vehicle.</p>
 <p><a target="_blank" rel="noopener" href="https://www.autozone.com/repairguides/">AutoZone Repair Guides</a>: free with an AutoZone Rewards account. Instructions and diagrams for many vehicles.</p>
 <p><b>Chilton Library</b>: free through many public libraries. Search your library's website for "Chilton".</p>
@@ -60,7 +65,7 @@ small,.mute{color:var(--mute)}details{border-top:1px solid var(--line);padding:8
 <input id="caddr" type="text" placeholder="Customer address" aria-label="Customer address"><input id="cphone" type="tel" placeholder="Customer phone" aria-label="Customer phone"><input id="odo" type="text" placeholder="Odometer reading" aria-label="Odometer reading"><input id="plate" type="text" placeholder="License tag number (optional)" aria-label="License tag number"><label>Proposed completion date (optional)<input id="due" type="date"></label><textarea id="problem" rows="3" placeholder="Customer's problem or repair request" aria-label="Problem or request"></textarea><textarea id="done" rows="3" placeholder="Receipt only: work done to fix it" aria-label="Work done"></textarea><select id="basis" aria-label="How labor is charged"><option value="a flat rate">Flat rate (book hours)</option><option value="an hourly rate">Hourly rate</option><option value="both a flat rate and an hourly rate">Both</option></select><input id="supplies" type="number" placeholder="Shop supplies / waste disposal $" aria-label="Shop supplies / waste disposal $"><input id="efee" type="text" placeholder="Charge for preparing estimate (optional, e.g. $0)" aria-label="Charge for preparing estimate (e.g. $0)"><input id="paym" type="text" placeholder="Intended payment method" aria-label="Intended payment method"><input id="other" type="text" placeholder="Other person who may approve work (name and phone)" aria-label="Other person who may approve work (name and phone)"><input id="cond" type="text" placeholder="Replacement parts used, rebuilt or reconditioned (list, or  (optional)"none")" aria-label="Replacement parts used, rebuilt or reconditioned (list, or "none")"><input id="reg" type="text" placeholder="Florida repair shop registration number (optional)" aria-label="Florida repair shop registration number"><input id="warranty" type="text" placeholder="Guarantee: what, how long, how many miles" aria-label="Guarantee: what, how long, how many miles"><input id="storage" type="number" placeholder="Storage charge per day $ (optional)" aria-label="Storage charge per day $">
 <label><input id="lonly" type="checkbox" style="width:auto"> Labor only: no parts or materials furnished (no Florida sales tax)</label>
 <input id="tax" type="number" min="0" step="0.01" placeholder="Sales tax % on parts and labor">
-<label>Terms and conditions (edit to fit your shop and state)<textarea id="terms" rows="10"></textarea></label><button id="pdf">Download PDF</button><div id="pmsg" role="status"></div></section>
+<label>Terms and conditions (edit to fit your shop and state)<textarea id="terms" rows="10"></textarea></label><label><input id="autosave" type="checkbox" style="width:auto"> Automatically save each PDF to the customer</label><button id="pdf">Download PDF</button><div id="pmsg" role="status"></div></section>
 <section class="card" data-tab="Shop notes" hidden hidden><div class="mute">Your torque specs, fluids and fix notes, saved per vehicle on this device only.</div><div id="who"></div>
 <textarea id="notes" rows="10" placeholder="Drain plug torque:&#10;Oil type / capacity:&#10;Lug nut torque:&#10;Fix that worked:"></textarea>
 <div class="row"><button id="export">Back up all notes</button><label>Restore backup<input type="file" id="import" accept=".json"></label></div></section>
@@ -70,7 +75,7 @@ small,.mute{color:var(--mute)}details{border-top:1px solid var(--line);padding:8
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const store={get(){try{return JSON.parse(localStorage.baybook||'{}')}catch{return{}}},set(v){try{localStorage.baybook=JSON.stringify(v);return true}catch{return false}}};
 let decoded='',vehicle=null, complaints=[], seq=0;
-const names=['Recalls','Complaints','Codes','Hours','Calculator','Torque','Fluids','Parts','Calendar','Guides','Estimate','Shop notes','More'];
+const names=['Recalls','Complaints','Codes','Hours','Calculator','Torque','Fluids','Parts','Calendar','Customers','Guides','Estimate','Shop notes','More'];
 function tab(n){document.querySelectorAll('[data-tab]').forEach(s=>s.hidden=s.dataset.tab!==n);document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.textContent===n))}
 names.forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>tab(n);$('tabs').append(b)});tab('Recalls');
 const json=async u=>{const r=await fetch(u);if(!r.ok&&r.status!==400)throw Error(r.status);return r.json()};
@@ -336,7 +341,7 @@ $('pdf').onclick=()=>{const s=totals();
  $('terms').value.split('\n').forEach(t=>line(t,10,false,5));
  sign();
  const need=['cust','caddr','cphone','odo','warranty',...(est?['problem','paym']:['done'])].filter(i=>!$(i).value.trim());
- d.save(type.toLowerCase()+'-'+now.toISOString().slice(0,10)+'.pdf');$('pmsg').textContent='PDF created. Check your downloads.'+(need.length?' Left blank, fill in by hand: '+need.map(i=>$(i).getAttribute('aria-label')||$(i).placeholder||$(i).parentElement.textContent).join('; '):'')};
+ const fname=type.toLowerCase()+'-'+iso(now)+'.pdf';if(capture){capture(d.output('blob'),fname);return}d.save(fname);if($('autosave').checked)autoFile(d.output('blob'),fname);$('pmsg').textContent='PDF created. Check your downloads.'+(need.length?' Left blank, fill in by hand: '+need.map(i=>$(i).getAttribute('aria-label')||$(i).placeholder||$(i).parentElement.textContent).join('; '):'')};
 const SHOPF=['reg','warranty','storage'],JOBF=['cust','caddr','cphone','odo','plate','due','problem','done','basis','supplies','efee','paym','other','cond'];
 function loadDetails(){const v=store.get()['DETAIL '+key()]||{};JOBF.forEach(i=>$(i).value=v[i]||(i==='basis'?'a flat rate':''));$('lonly').checked=!!v.lonly}
 [...JOBF,'lonly'].forEach(i=>$(i).addEventListener('input',()=>{const a=store.get(),v=a['DETAIL '+key()]||{};v[i]=i==='lonly'?$(i).checked:$(i).value;a['DETAIL '+key()]=v;store.set(a);showJobs()}));
@@ -379,5 +384,63 @@ $('day').onclick=e=>{const{att,open}=e.target.dataset;if(att)return attach(att,e
  const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([f],{type:'text/calendar'}));l.download='appointment-'+x.date+'.ics';l.click()};
 $('newcust').onclick=e=>{const t=e.target;if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Tap again to clear this estimate';setTimeout(()=>{delete t.dataset.sure;t.textContent="Start a new customer (clears this vehicle's estimate)"},4000);return}
  const a=store.get();delete a[jk()];delete a[ck()];delete a['DETAIL '+key()];store.set(a);delete t.dataset.sure;t.textContent="Start a new customer (clears this vehicle's estimate)";loadDetails();showJobs();showCalc()};
-links();loadNotes();loadDetails();showJobs();showTimes();showSpecs();showParts();showCalc();showCal();
+let capture=null,open_=null,urls=[],dbp;
+const db=()=>dbp||(dbp=new Promise((ok,no)=>{const q=indexedDB.open('baybook',1);q.onupgradeneeded=()=>{q.result.createObjectStore('cust',{keyPath:'id'});q.result.createObjectStore('files',{keyPath:'id'}).createIndex('cid','cid')};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}));
+const tx=async(st,mode,fn)=>{const d=await db();return new Promise((ok,no)=>{const t=d.transaction(st,mode),r=fn(t.objectStore(st));t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>no(t.error)})};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7), say=m=>$('kmsg').textContent=m, fail=()=>say('Could not save. Storage may be full or blocked (private browsing).');
+const KF={kname:'name',kphone:'phone',kemail:'email',kaddr:'addr',kveh:'veh',knote:'note'}, KINDS=['Estimate / invoice / receipt','Before photos','After photos'];
+async function showList(){try{const all=await tx('cust','readonly',o=>o.getAll()),q=$('kq').value.trim().toLowerCase(),digits=q.replace(/\D/g,'');
+ const hit=all.filter(c=>!q||[c.name,c.phone,c.email,c.addr,c.veh].join(' ').toLowerCase().includes(q)||(digits.length>3&&String(c.phone).replace(/\D/g,'').includes(digits))).sort((a,b)=>a.name.localeCompare(b.name));
+ $('klist').innerHTML=hit.map(c=>'<button data-c="'+c.id+'" style="text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line)">'+esc(c.name)+'<br><small>'+esc([c.phone,c.veh].filter(Boolean).join(' | '))+'</small></button>').join('')||'<p class="mute">'+(all.length?'No match.':'No customers yet.')+'</p>'}catch{say('This browser will not open the customer database. Private browsing can block it.')}}
+async function showCust(){urls.forEach(URL.revokeObjectURL);urls=[];const id=open_,c=id&&await tx('cust','readonly',o=>o.get(id));$('klist').hidden=!!c;$('kq').hidden=!!c;$('knew').hidden=!!c;
+ if(!c){$('kview').innerHTML='';return showList()}
+ const files=await tx('files','readonly',o=>o.index('cid').getAll(id));if(open_!==id)return;
+ $('kview').innerHTML='<button data-x="back">Back to list</button><h2>'+esc(c.name)+'</h2>'+['phone','email','addr','veh','note'].filter(k=>c[k]).map(k=>'<p style="white-space:pre-wrap;margin:4px 0">'+esc(c[k])+'</p>').join('')+
+ '<div class="row"><button data-x="edit">Edit</button><button data-x="use">Use on estimate</button></div><button data-x="pdf">Attach current estimate or receipt as PDF</button><small>Made from the Estimate tab, using the Estimate or Receipt choice there.</small>'+
+ KINDS.map((k,i)=>'<h2>'+k+'</h2><label><small>Add '+(i?'photos':'a saved PDF or a photo of paperwork')+'</small><input type="file" data-k="'+i+'" multiple accept="'+(i?'image/*':'application/pdf,image/*')+'"></label>'+files.filter(f=>f.kind===i).sort((a,b)=>a.at-b.at).map(f=>{const u=URL.createObjectURL(f.blob);urls.push(u);return '<div style="border-top:1px solid var(--line);padding:8px 0">'+(f.blob.type.startsWith('image/')?'<img src="'+u+'" alt="'+esc(f.name)+'" style="max-width:100%;border-radius:8px">':'')+'<div><a href="'+u+'" target="_blank">'+esc(f.name)+'</a> <small>'+new Date(f.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})+'</small></div><div class="row"><a href="'+u+'" download="'+esc(f.name)+'">Download</a><button data-rm="'+f.id+'">Delete file</button></div></div>'}).join('')).join('')+'<button data-x="del">Delete this customer</button>'}
+const addFile=(cid,kind,name,blob)=>tx('files','readwrite',o=>{o.put({id:uid(),cid,kind,name,blob,at:Date.now()})});
+const shrink=file=>new Promise(ok=>{if(!file.type.startsWith('image/'))return ok(file);const u=URL.createObjectURL(file),m=new Image();const done=b=>{URL.revokeObjectURL(u);ok(b||file)};
+ m.onload=()=>{const k=Math.min(1,1600/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=Math.round(m.width*k);c.height=Math.round(m.height*k);c.getContext('2d').drawImage(m,0,0,c.width,c.height);c.toBlob(done,'image/jpeg',0.82)};m.onerror=()=>done();m.src=u});
+const form=c=>{$('kform').hidden=false;$('kform').dataset.id=c.id||'';for(const i in KF)$(i).value=c[KF[i]]||'';$('kname').focus()};
+$('knew').onclick=()=>{say('');form({})};$('kq').oninput=showList;
+$('klist').onclick=e=>{const b=e.target.closest('[data-c]');if(b){open_=b.dataset.c;say('');$('kform').hidden=true;showCust()}};
+$('ksave').onclick=async()=>{const c={id:$('kform').dataset.id||uid()};for(const i in KF)c[KF[i]]=$(i).value.trim();if(!c.name){say('Enter a name.');return}
+ try{await tx('cust','readwrite',o=>{o.put(c)});if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();$('kform').hidden=true;open_=c.id;say('Saved.');showCust()}catch{fail()}};
+$('kview').onchange=async e=>{const k=e.target.dataset.k,id=open_;if(k===undefined)return;const list=[...e.target.files];say('Saving...');
+ try{for(const f of list){const b=await shrink(f);await addFile(id,+k,b!==f?f.name.replace(/\.\w+$/,'')+'.jpg':f.name,b)}say('Saved.')}catch{fail()}showCust()};
+$('kview').onclick=async e=>{const{x,rm}=e.target.dataset,id=open_,t=e.target;if(!x&&!rm)return;
+ try{if(rm){if(!armed(t,'Tap again to delete'))return;await tx('files','readwrite',o=>{o.delete(rm)});return showCust()}
+ if(x==='back'){open_=null;$('kform').hidden=true;say('');return showCust()}
+ const c=await tx('cust','readonly',o=>o.get(id));
+ if(x==='edit')return form(c);
+ if(x==='use'){for(const[i,v]of[['cust',c.name],['caddr',c.addr],['cphone',c.phone]]){$(i).value=v||'';$(i).dispatchEvent(new Event('input'))}return tab('Estimate')}
+ if(x==='pdf'){if($('cust').value.trim().toLowerCase()!==c.name.toLowerCase()&&!armed(t,'Estimate name differs. Tap again to attach'))return;
+  let made=null;capture=(blob,name)=>made={blob,name};try{$('pdf').onclick()}finally{capture=null}
+  if(!made){say($('pmsg').textContent);return}await addFile(id,0,made.name,made.blob);say('PDF attached.');return showCust()}
+ if(x==='del'){if(!armed(t,'Tap again: deletes customer and files'))return;const files=await tx('files','readonly',o=>o.index('cid').getAll(id));
+  await tx('files','readwrite',o=>{files.forEach(f=>o.delete(f.id))});await tx('cust','readwrite',o=>{o.delete(id)});open_=null;$('kform').hidden=true;say('Deleted.');showCust()}}catch{fail()}};
+async function autoFile(blob,fname){const name=$('cust').value.trim(),phone=$('cphone').value.trim(),addr=$('caddr').value.trim(),plate=$('plate').value.trim(),vin=$('vin').value.trim().toUpperCase();
+ const tell=m=>$('pmsg').textContent+=' '+m, norm=t=>String(t||'').trim().toLowerCase().replace(/\s+/g,' '), num=t=>String(t||'').replace(/\D/g,'');
+ if(!name)return tell('Not saved to a customer: enter the customer name.');
+ const veh=[vehicle&&[vehicle.y,vehicle.mk,vehicle.md,vehicle.sub,vehicle.eng].filter(Boolean).join(' '),plate&&'Plate '+plate,vin&&vin===decoded&&'VIN '+vin].filter(Boolean).join(', ');
+ try{const all=await tx('cust','readonly',o=>o.getAll());let hit=all.filter(c=>norm(c.name)===norm(name));
+  if(hit.length&&num(phone)){const same=hit.filter(c=>num(c.phone)===num(phone));hit=same.length?same:hit.filter(c=>!num(c.phone)).length?hit.filter(c=>!num(c.phone)):[null,null]}
+  if(hit.length>1)return tell('Not saved to a customer: the name matches more than one record or a different phone. Open the right one under Customers and attach it there.');
+  let c=hit[0];const isNew=!c;
+  if(isNew)c={id:uid(),name,phone,addr,veh,email:'',note:''};
+  else{c.phone=c.phone||phone;c.addr=c.addr||addr;if(veh&&!norm(c.veh).includes(norm(veh.split(',')[0])))c.veh=[c.veh,veh].filter(Boolean).join('\n')}
+  await tx('cust','readwrite',o=>{o.put(c)});await addFile(c.id,0,fname,blob);if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+  tell('Saved to '+(isNew?'new customer ':'')+c.name+'.');showCust()}catch{tell('Could not save it to the customer database.')}}
+$('autosave').checked=store.get()['PDF auto']!==false;
+$('autosave').onchange=()=>{const a=store.get();a['PDF auto']=$('autosave').checked;store.set(a)};
+const toURL=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)});
+$('kback').onclick=async()=>{try{say('Preparing backup...');const cust=await tx('cust','readonly',o=>o.getAll()),files=await tx('files','readonly',o=>o.getAll()),parts=['{"cust":'+JSON.stringify(cust)+',"files":['];
+ for(let i=0;i<files.length;i++){const{blob,...f}=files[i];parts.push((i?',':'')+JSON.stringify({...f,data:await toURL(blob)}))}parts.push(']}');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(parts,{type:'application/json'}));a.download='baybook-customers-'+iso(new Date())+'.json';a.click();say('Backup created. Keep a copy somewhere other than this device.')}catch{say('Backup failed.')}};
+$('krest').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.cust)||!Array.isArray(d.files))throw 0;
+ const files=d.files.map(({data,...f})=>{const[head,body]=data.split(','),bin=atob(body),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  const type=head.slice(5).split(';')[0];if(!/^(image\/(jpeg|png|gif|webp|heic)|application\/pdf)$/.test(type))return null;return{...f,blob:new Blob([u],{type})}}).filter(Boolean);
+ const ok=v=>String(v).replace(/[^a-z0-9]/gi,'');
+ await tx('cust','readwrite',o=>{d.cust.forEach(c=>o.put({...c,id:ok(c.id),name:String(c.name||'')}))});await tx('files','readwrite',o=>{files.forEach(f=>o.put({...f,id:ok(f.id),cid:ok(f.cid)}))});say('Customers restored.');open_=null;showCust()}catch{say('That is not a customer backup.')}e.target.value=''};
+links();loadNotes();loadDetails();showJobs();showTimes();showSpecs();showParts();showCalc();showCal();showCust();
 </script></body></html>
